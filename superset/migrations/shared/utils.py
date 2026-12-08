@@ -16,6 +16,7 @@
 # under the License.
 import logging
 import os
+import re
 import time
 from collections.abc import Iterator
 from typing import Any, Callable, Optional, Union
@@ -216,6 +217,28 @@ def get_foreign_key_names(table_name: str) -> set[str]:
     connection = op.get_bind()
     inspector = Inspector.from_engine(connection)
     return {fk["name"] for fk in inspector.get_foreign_keys(table_name)}
+
+
+def get_column_check_constraint_names(table_name: str, column_name: str) -> list[str]:
+    """
+    Get the names of the check constraints of a table that refer to a column.
+
+    A constraint is matched by its text and not by its name, because its name
+    can differ between databases: MySQL gives a check constraint a generated
+    name when the table is rebuilt with ``CREATE TABLE ... LIKE``. Every named
+    check constraint that mentions the column is returned.
+
+    :param table_name: The table name
+    :param column_name: The column name
+    :returns: A sorted list of check constraint names
+    """
+    inspector = inspect(op.get_bind())
+    column = re.compile(rf"\b{re.escape(column_name)}\b")
+    return sorted(
+        constraint["name"]
+        for constraint in inspector.get_check_constraints(table_name)
+        if constraint["name"] and column.search(constraint["sqltext"])
+    )
 
 
 def drop_fks_for_table(

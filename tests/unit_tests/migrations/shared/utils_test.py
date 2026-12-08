@@ -15,7 +15,15 @@
 # specific language governing permissions and limitations
 # under the License.
 
-from superset.migrations.shared.utils import create_index, drop_index
+import sqlalchemy as sa
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+
+from superset.migrations.shared.utils import (
+    create_index,
+    drop_index,
+    get_column_check_constraint_names,
+)
 
 
 # ----- Dummy classes for capturing calls ----- #
@@ -202,3 +210,22 @@ def test_drop_index_drops_index_when_exists(monkeypatch):
     assert call_kwargs.get("index_name") == index_name
     # And a log message mentioning "Dropping index" should be generated.
     assert any("Dropping index" in msg for msg in dummy_logger.messages)
+
+
+# ----- Tests for get_column_check_constraint_names ----- #
+def test_get_column_check_constraint_names() -> None:
+    """Named check constraints are found by the column they refer to."""
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE t (a INTEGER, ab INTEGER, "
+            "CONSTRAINT ck_a CHECK (a > 0), "
+            "CONSTRAINT ck_ab CHECK (ab > 0), "
+            "CONSTRAINT ck_both CHECK (a < ab), "
+            "CHECK (a < 100))"
+        )
+        with Operations.context(MigrationContext.configure(connection)):
+            assert get_column_check_constraint_names("t", "a") == ["ck_a", "ck_both"]
+            assert get_column_check_constraint_names("t", "ab") == ["ck_ab", "ck_both"]
+            assert get_column_check_constraint_names("t", "b") == []
+    engine.dispose()
