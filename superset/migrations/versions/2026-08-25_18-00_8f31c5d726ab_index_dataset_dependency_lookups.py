@@ -22,7 +22,7 @@ Create Date: 2026-08-25 18:00:00.000000
 
 """
 
-from superset.migrations.shared.utils import create_index, drop_index
+from superset.migrations.shared.utils import create_index, drop_index, is_mysql
 
 revision: str = "8f31c5d726ab"
 down_revision: str = "39097d124752"
@@ -47,5 +47,10 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Remove dataset impact lookup indexes."""
-    drop_index("dashboard_slices", _DASHBOARD_SLICE_INDEX)
+    # On MySQL this index replaced the one InnoDB had created for the slice_id
+    # foreign key, so that key depends on it and dropping it fails with MySQL
+    # error 1553. It is left in place there on purpose: create_index() skips
+    # an index that already exists if the migration is applied again.
+    if not is_mysql():
+        drop_index("dashboard_slices", _DASHBOARD_SLICE_INDEX)
     drop_index("slices", _SLICE_DATASOURCE_INDEX)
